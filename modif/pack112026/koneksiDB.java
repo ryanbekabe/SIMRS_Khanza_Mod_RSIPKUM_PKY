@@ -85,7 +85,7 @@ public class koneksiDB {
                         "        rekammedis/RMHasilPemeriksaanEKG.java (1) (KOP Surat, SIP, hapus primary key dari DB agar bisa input banyak 21082025, SegmenST -> tbSegmenST: Normal, Tidak Normal; GelombangT -> tbGelombangT: Normal, Tidak Normal 24052025);\n"+
                         "        rekammedis/RMPenilaianAwalFisikospritualCare.java (1) (Form penilaian awal Binroh req MF 09072026);\n"+
                         "        rekammedis/RMPenilaianAwalKeperawatanIGD.java (1) (KOP Surat, Disable Edit/Hapus jika sudah close bill req RQ 04082026);\n"+
-                        "        rekammedis/RMPenilaianAwalKeperawatanRanap.java (1) (KOP Surat);\n"+
+                        "        rekammedis/RMPenilaianAwalKeperawatanRanap.java (1) (KOP Surat, Rencana Keperawatan Lainnya agar bisa tampil di report req mbak Y 01122026);\n"+
                         "        rekammedis/RMPenilaianAwalKeperawatanRanapBayiAnak.java (1) (Perbaiki cetak rptCetakPenilaianAwalKeperawatanRalanAnak.jasper 18112026);\n"+
                         "        rekammedis/RMPenilaianAwalMedisIGD.java (1) (V. DIAGNOSIS/ASESMEN DAN RETRIASE, BtnEdit disable jika Ranap, tambah menu Penilaian Awal Fisikospritual Care, Disable Edit/Hapus jika sudah close bill req RQ 09072026 05082026);\n"+
                         "        rekammedis/RMPenilaianAwalMedisRanapDewasa.java (1) (KOP Surat);\n"+
@@ -182,7 +182,7 @@ public class koneksiDB {
                         "        rptSuratTidakButaWarna.jasper (1);\n"+
                         
                         "  Re-Compile: LM Cinnamon 5.4.12 i7 IDE 15 JDK bellsoft-java15-full-amd64 / MSI IDE 21 Liberica Java Platform JDK 15 Full 64-bit Source/Binary Format JDK 8; Git Clone 22 Feb 2025. \n"+
-                        "  Re-Compile_by: Bang Riyan Samosir - www.HanyaJasa.Com - hanyajasa@gmail.com, 26/11/2026 10.04 - RS Islam PKU Muhammadiyah Palangka Raya. \n"+
+                        "  Re-Compile_by: Bang Riyan Samosir - www.HanyaJasa.Com - hanyajasa@gmail.com, 01/12/2026 14.24 - RS Islam PKU Muhammadiyah Palangka Raya. \n"+
                         "                                                                           ");
                 
 
