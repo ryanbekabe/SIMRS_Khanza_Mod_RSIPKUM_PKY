@@ -55,6 +55,11 @@ dialog { width: min(1000px, 95vw); border: 1px solid var(--line); border-radius:
 dialog::backdrop { background: rgba(0,0,0,.4); }
 .dlg-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
 .chart-box { position: relative; height: 70vh; }
+.dash { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 12px; margin: 0 16px 12px; }
+.dash .panel { margin: 0; }
+.dash h2 { margin: 0 0 8px; font-size: 14px; color: var(--head); }
+.dash .info { margin: 0 0 6px; color: var(--muted); font-size: 12px; }
+.dash-box { position: relative; height: 320px; }
 
 .login-page { display: grid; place-items: center; min-height: 100vh; padding: 16px; }
 .login-box { width: min(340px, 100%); background: var(--panel); padding: 20px; border: 1px solid var(--line);

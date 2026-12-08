@@ -6,10 +6,12 @@ $auth = require_login();
 $f = Filter::fromRequest($_GET);
 $sudahCari = isset($_GET['tgl1']);
 $data = [];
+$kunjungan = [];
 $error = '';
 if ($sudahCari) {
     try {
         $data = ambil_data($f);
+        $kunjungan = ambil_kunjungan_harian($f);
     } catch (PDOException $ex) {
         error_log('Frekuensi penyakit ralan: ' . $ex->getMessage());
         $error = 'Gagal mengambil data dari database.';
@@ -77,6 +79,21 @@ $lookupFields = [
 
 <?php if ($error): ?><div class="alert"><?= e($error) ?></div><?php endif; ?>
 
+<?php if ($sudahCari && !$error): ?>
+<section class="dash">
+    <div class="panel">
+        <h2>Kunjungan Pasien Rawat Jalan per Hari</h2>
+        <p class="info">Total <?= number_format(array_sum(array_column($kunjungan, 'jumlah')), 0, ',', '.') ?> pendaftaran · <?= e($periode) ?></p>
+        <div class="dash-box"><canvas id="cKunjungan"></canvas></div>
+    </div>
+    <div class="panel">
+        <h2>10 Diagnosa Terbanyak</h2>
+        <p class="info">Diagnosa utama · <?= e($periode) ?></p>
+        <div class="dash-box"><canvas id="cDiagnosa"></canvas></div>
+    </div>
+</section>
+<?php endif; ?>
+
 <div class="toolbar">
     <span id="recordInfo">Record : <?= count($data) ?></span>
     <span class="spacer"></span>
@@ -85,6 +102,7 @@ $lookupFields = [
         <button type="button" class="btn" data-chart="top-pie">10 Terbanyak (Pie)</button>
         <button type="button" class="btn" data-chart="low-bar">10 Terkecil (Batang)</button>
         <button type="button" class="btn" data-chart="low-pie">10 Terkecil (Pie)</button>
+        <a class="btn" href="rincian.php?<?= e($f->toQuery()) ?>">Rincian Pasien</a>
         <a class="btn" href="export.php?<?= e($f->toQuery()) ?>">Excel/CSV</a>
         <button type="button" class="btn primary" id="btnCetak">Cetak</button>
     <?php endif; ?>
@@ -120,7 +138,8 @@ $lookupFields = [
 const DATA = <?= json_encode($data, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?>;
 const PERIODE = <?= json_encode($periode, JSON_HEX_TAG) ?>;
 const QUERY = <?= json_encode($f->toQuery(), JSON_HEX_TAG) ?>;
-const NUM_COLS = ['lk_hidup', 'pr_hidup', 'lk_mati', 'pr_mati', 'jumlah'];
+const KUNJUNGAN = <?= json_encode($kunjungan, JSON_HEX_TAG) ?>;
+const NUM_COLS =['lk_hidup', 'pr_hidup', 'lk_mati', 'pr_mati', 'jumlah'];
 
 /* ---------- Tabel + sorting (klik header kolom, seperti JTable) ---------- */
 let sortKey = 'kd_penyakit', sortDir = 1;
@@ -137,7 +156,7 @@ function render() {
         return sortDir * (typeof x === 'number' ? x - y : String(x).localeCompare(String(y), 'id', {numeric: true}));
     });
     tbody.innerHTML = rows.map(r => `<tr>
-        <td>${esc(r.kd_penyakit)}</td><td>${esc(r.penyakit)}</td><td class="lain">${esc(r.diagnosa_lain)}</td>
+        <td><a href="rincian.php?${QUERY}&kd=${encodeURIComponent(r.kd_penyakit)}" title="Lihat rincian pasien">${esc(r.kd_penyakit)}</a></td><td>${esc(r.penyakit)}</td><td class="lain">${esc(r.diagnosa_lain)}</td>
         ${NUM_COLS.map(k => `<td class="n">${r[k]}</td>`).join('')}
     </tr>`).join('');
     document.querySelectorAll('#tbl th').forEach(th => {
@@ -186,6 +205,46 @@ document.querySelectorAll('input[data-lookup]').forEach(inp => {
     inp.addEventListener('focus', load, {once: true});
     inp.addEventListener('input', load);
 });
+
+/* ---------- Dashboard: kunjungan per hari + diagnosa terbanyak ---------- */
+const HARI = ['Min','Sen','Sel','Rab','Kam','Jum','Sab'];
+const fmtTgl = s => { const [y, m, d] = s.split('-'); return `${HARI[new Date(y, m - 1, d).getDay()]} ${d}/${m}`; };
+
+if (window.Chart && document.getElementById('cKunjungan')) {
+    new Chart(document.getElementById('cKunjungan'), {
+        type: KUNJUNGAN.length > 31 ? 'line' : 'bar',
+        data: {
+            labels: KUNJUNGAN.map(k => fmtTgl(k.tgl)),
+            datasets: [{ label: 'Pasien mendaftar', data: KUNJUNGAN.map(k => k.jumlah),
+                         backgroundColor: '#2f8a5e', borderColor: '#2f8a5e', pointRadius: 2, fill: false }]
+        },
+        options: {
+            maintainAspectRatio: false,
+            plugins: { legend: { display: false } },
+            scales: { y: { beginAtZero: true, ticks: { precision: 0 }, title: { display: true, text: 'Jumlah Pasien' } } }
+        }
+    });
+}
+
+if (window.Chart && DATA.length && document.getElementById('cDiagnosa')) {
+    const top = [...DATA].sort((a, b) => b.jumlah - a.jumlah).slice(0, 10);
+    new Chart(document.getElementById('cDiagnosa'), {
+        type: 'bar',
+        data: {
+            labels: top.map(r => `${r.kd_penyakit} ${r.penyakit.length > 35 ? r.penyakit.slice(0, 35) + '…' : r.penyakit}`),
+            datasets: [{ label: 'Jumlah', data: top.map(r => r.jumlah), backgroundColor: '#2a78d6' }]
+        },
+        options: {
+            indexAxis: 'y',
+            maintainAspectRatio: false,
+            plugins: {
+                legend: { display: false },
+                tooltip: { callbacks: { title: i => `${top[i[0].dataIndex].kd_penyakit} - ${top[i[0].dataIndex].penyakit}` } }
+            },
+            scales: { x: { beginAtZero: true, ticks: { precision: 0 }, title: { display: true, text: 'Jumlah Kunjungan' } } }
+        }
+    });
+}
 
 /* ---------- Grafik 10 besar / 10 terkecil ---------- */
 let chart;

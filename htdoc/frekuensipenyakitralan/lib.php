@@ -263,6 +263,112 @@ const KOLOM = [
     'jumlah'        => 'Jumlah',
 ];
 
+/* ------------------------------------------------------------------ */
+/* Rincian Pasien (satu baris per kunjungan, diagnosa utama)           */
+/* ------------------------------------------------------------------ */
+
+const KOLOM_RINCIAN = [
+    'tgl_registrasi' => 'Tanggal',
+    'no_rawat'       => 'No. Rawat',
+    'no_rkm_medis'   => 'No. RM',
+    'nm_pasien'      => 'Nama Pasien',
+    'jk'             => 'JK',
+    'umur'           => 'Umur',
+    'kd_penyakit'    => 'Kode Diagnosa',
+    'nm_penyakit'    => 'Diagnosa',
+    'diagnosa_lain'  => 'Diagnosa Lain',
+    'nm_poli'        => 'Poliklinik',
+    'nm_dokter'      => 'Dokter',
+];
+
+/**
+ * Filter sama dengan laporan frekuensi; $kd opsional untuk membatasi satu kode penyakit.
+ *
+ * @return list<array<string,string>>
+ */
+function ambil_rincian(Filter $f, string $kd = ''): array
+{
+    [$fromWhere, $params] = base_from_where($f, true);
+    if ($kd !== '') {
+        $fromWhere .= ' AND dp.kd_penyakit = ? ';
+        $params[] = $kd;
+    }
+
+    // Umur diambil dari reg_periksa (umur saat daftar), seperti di SIMRS Khanza.
+    $sql = "SELECT rp.tgl_registrasi, rp.no_rawat, ps.no_rkm_medis, ps.nm_pasien, ps.jk,
+                   CONCAT(rp.umurdaftar, ' ', rp.sttsumur) AS umur,
+                   p.kd_penyakit, p.nm_penyakit,
+                   (SELECT GROUP_CONCAT(d2.kd_penyakit ORDER BY d2.prioritas SEPARATOR ', ')
+                      FROM diagnosa_pasien d2
+                     WHERE d2.no_rawat = dp.no_rawat AND d2.prioritas <> '1' AND d2.status = 'Ralan') AS diagnosa_lain,
+                   pl.nm_poli, d.nm_dokter
+            $fromWhere
+            ORDER BY rp.tgl_registrasi, rp.no_rawat";
+    $st = db()->prepare($sql);
+    $st->execute($params);
+
+    $hasil = [];
+    foreach ($st->fetchAll() as $r) {
+        $row = [];
+        foreach (array_keys(KOLOM_RINCIAN) as $k) {
+            $row[$k] = (string) ($r[$k] ?? '');
+        }
+        $hasil[] = $row;
+    }
+    return $hasil;
+}
+
+/**
+ * Jumlah kunjungan (pendaftaran) rawat jalan per hari pada periode terpilih.
+ * Dihitung dari reg_periksa — termasuk pasien yang belum diberi diagnosa.
+ * Filter poli/dokter/cara bayar/wilayah ikut diterapkan; Key Word (diagnosa) tidak.
+ *
+ * @return list<array{tgl:string, jumlah:int}>  setiap hari dalam periode, 0 jika kosong
+ */
+function ambil_kunjungan_harian(Filter $f): array
+{
+    $sql = "SELECT rp.tgl_registrasi AS tgl, COUNT(*) AS jumlah
+            FROM reg_periksa rp
+            INNER JOIN dokter     d  ON rp.kd_dokter    = d.kd_dokter
+            INNER JOIN pasien     ps ON rp.no_rkm_medis = ps.no_rkm_medis
+            INNER JOIN poliklinik pl ON rp.kd_poli      = pl.kd_poli
+            INNER JOIN penjab     pj ON rp.kd_pj        = pj.kd_pj
+            INNER JOIN kabupaten  kb ON ps.kd_kab       = kb.kd_kab
+            INNER JOIN kecamatan  kc ON ps.kd_kec       = kc.kd_kec
+            INNER JOIN kelurahan  kl ON ps.kd_kel       = kl.kd_kel
+            WHERE rp.status_lanjut = 'Ralan'
+              AND rp.stts <> 'Batal'
+              AND rp.tgl_registrasi BETWEEN ? AND ? ";
+    $params = [$f->tgl1, $f->tgl2];
+    foreach ([
+        'pl.nm_poli'   => $f->poli,
+        'd.nm_dokter'  => $f->dokter,
+        'pj.png_jawab' => $f->penjab,
+        'kb.nm_kab'    => $f->kabupaten,
+        'kc.nm_kec'    => $f->kecamatan,
+        'kl.nm_kel'    => $f->kelurahan,
+    ] as $col => $val) {
+        if ($val !== '') {
+            $sql .= " AND $col = ? ";
+            $params[] = $val;
+        }
+    }
+    $sql .= ' GROUP BY rp.tgl_registrasi';
+
+    $st = db()->prepare($sql);
+    $st->execute($params);
+    $map = $st->fetchAll(PDO::FETCH_KEY_PAIR);
+
+    $hasil = [];
+    $d   = new DateTimeImmutable($f->tgl1);
+    $end = new DateTimeImmutable($f->tgl2);
+    for ($n = 0; $d <= $end && $n < 366; $d = $d->modify('+1 day'), $n++) {
+        $k = $d->format('Y-m-d');
+        $hasil[] = ['tgl' => $k, 'jumlah' => (int) ($map[$k] ?? 0)];
+    }
+    return $hasil;
+}
+
 function tgl_indo(string $ymd): string
 {
     $d = DateTimeImmutable::createFromFormat('!Y-m-d', $ymd);
