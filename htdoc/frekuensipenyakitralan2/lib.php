@@ -90,6 +90,10 @@ function login_attempt(string $user, string $pass): ?array
 
 function require_login(): array
 {
+    $ip = client_ip();
+    if (($sisa = ip_blacklist_sisa($ip)) > 0) {
+        akses_ditolak($sisa);
+    }
     if (empty($_SESSION['auth'])) {
         header('Location: login.php');
         exit;
@@ -98,7 +102,169 @@ function require_login(): array
         http_response_code(403);
         exit('Maaf, Anda tidak memiliki hak akses ke menu Frekuensi Penyakit Ralan.');
     }
+    if (ip_whitelisted($ip)) {
+        unset($_SESSION['trial_until']);
+    } else {
+        $_SESSION['trial_until'] ??= time() + (int) config('trial_seconds');
+        if (time() >= $_SESSION['trial_until']) {
+            blacklist_ip($ip);
+            $_SESSION = [];
+            session_destroy();
+            akses_ditolak((int) config('blacklist_seconds'));
+        }
+    }
     return $_SESSION['auth'];
+}
+
+/* ------------------------------------------------------------------ */
+/* Whitelist / blacklist IP + perkenalan (disimpan di data/akses.json) */
+/* ------------------------------------------------------------------ */
+
+function client_ip(): string
+{
+    if (config('trust_proxy') && !empty($_SERVER['HTTP_X_FORWARDED_FOR'])) {
+        $ip = trim(explode(',', (string) $_SERVER['HTTP_X_FORWARDED_FOR'])[0]);
+        if (filter_var($ip, FILTER_VALIDATE_IP)) {
+            return $ip;
+        }
+    }
+    return (string) ($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
+}
+
+/**
+ * Baca-ubah-tulis data akses secara atomik (flock).
+ * $fn menerima array data by-reference; nilai kembaliannya diteruskan.
+ */
+function akses_store(?callable $fn = null): mixed
+{
+    $dir  = __DIR__ . '/data';
+    $file = $dir . '/akses.json';
+    if (!is_dir($dir)) {
+        @mkdir($dir, 0770, true);
+    }
+    $h = @fopen($file, 'c+');
+    if (!$h) {
+        error_log("Frekuensi penyakit: tidak bisa menulis $file (cek folder data/ & permission)");
+        http_response_code(500);
+        exit('Konfigurasi server belum lengkap: folder <b>data/</b> belum ada atau tidak bisa ditulis oleh PHP. '
+            . 'Buat folder tersebut dan beri izin tulis untuk user web server (mis. chown www-data / chmod 770).');
+    }
+    try {
+        flock($h, $fn ? LOCK_EX : LOCK_SH);
+        $data = json_decode((string) stream_get_contents($h), true) ?: [];
+        $data += ['whitelist' => [], 'blacklist' => [], 'pending' => []];
+        if (!$fn) {
+            return $data;
+        }
+        // bersihkan yang kedaluwarsa
+        $now = time();
+        $data['blacklist'] = array_filter($data['blacklist'], fn($until) => $until > $now);
+        $data['pending'] = array_filter($data['pending'], fn($p) => $p['at'] > $now - 86400);
+
+        $ret = $fn($data);
+        ftruncate($h, 0);
+        rewind($h);
+        fwrite($h, json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+        fflush($h);
+        return $ret;
+    } finally {
+        flock($h, LOCK_UN);
+        fclose($h);
+    }
+}
+
+function ip_whitelisted(string $ip): bool
+{
+    return isset(akses_store()['whitelist'][$ip]);
+}
+
+/** Sisa detik blacklist, 0 jika tidak diblokir. */
+function ip_blacklist_sisa(string $ip): int
+{
+    return max(0, (int) (akses_store()['blacklist'][$ip] ?? 0) - time());
+}
+
+function blacklist_ip(string $ip): void
+{
+    akses_store(function (array &$d) use ($ip) {
+        $d['blacklist'][$ip] = time() + (int) config('blacklist_seconds');
+    });
+}
+
+/** Halaman gelap "akses ditolak", lalu berhenti. */
+function akses_ditolak(int $sisa): never
+{
+    http_response_code(403);
+    if (str_contains((string) ($_SERVER['HTTP_ACCEPT'] ?? ''), 'application/json')
+        || basename((string) $_SERVER['SCRIPT_NAME']) === 'lookup.php') {
+        header('Content-Type: application/json');
+        exit(json_encode(['error' => 'diblokir', 'sisa' => $sisa]));
+    }
+    $menit = (int) ceil($sisa / 60);
+    require __DIR__ . '/blokir.php';
+    exit;
+}
+
+function telegram_kirim(string $html): bool
+{
+    $t = config('telegram') ?? [];
+    if (empty($t['bot_token']) || empty($t['chat_id'])) {
+        error_log('Telegram belum dikonfigurasi');
+        return false;
+    }
+    if (!function_exists('curl_init')) {
+        error_log('Ekstensi PHP curl tidak aktif, notifikasi Telegram tidak terkirim');
+        return false;
+    }
+    $ch = curl_init('https://api.telegram.org/bot' . $t['bot_token'] . '/sendMessage');
+    curl_setopt_array($ch, [
+        CURLOPT_POST           => true,
+        CURLOPT_POSTFIELDS     => http_build_query([
+            'chat_id'    => $t['chat_id'],
+            'text'       => $html,
+            'parse_mode' => 'HTML',
+            // Wajib: preview link Telegram akan membuka URL verifikasi
+            'disable_web_page_preview' => 'true',
+        ]),
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT        => 10,
+    ]);
+    $res = curl_exec($ch);
+    $ok = $res !== false && (json_decode((string) $res, true)['ok'] ?? false);
+    if (!$ok) {
+        error_log('Telegram gagal: ' . ($res === false ? curl_error($ch) : $res));
+    }
+    curl_close($ch);
+    return (bool) $ok;
+}
+
+/** Banner hitung mundur untuk IP yang belum di-whitelist (dipanggil di halaman setelah login). */
+function trial_banner(): string
+{
+    if (!isset($_SESSION['trial_until'])) {
+        return '';
+    }
+    $sisa = max(0, $_SESSION['trial_until'] - time());
+    return <<<HTML
+<div id="trialBar" class="trial-bar">IP Anda belum diverifikasi. Sesi berakhir dalam <b id="trialSisa">{$sisa}</b> detik.
+ <a href="intro.php">Perkenalkan diri</a></div>
+<div id="trialDark" class="trial-dark" hidden><div class="glitch" data-text="WAKTU HABIS">WAKTU HABIS</div><p>Akses tidak dikenal terdeteksi&hellip;</p></div>
+<script>
+(() => {
+    let s = {$sisa};
+    const el = document.getElementById('trialSisa');
+    const t = setInterval(() => {
+        el.textContent = --s < 0 ? 0 : s;
+        if (s > 0) return;
+        clearInterval(t);
+        document.getElementById('trialDark').hidden = false;
+        document.body.classList.add('kiamat');
+        // Server yang memutuskan: logout + blacklist, atau lanjut jika sudah di-whitelist
+        setTimeout(() => location.href = 'index.php', 3500);
+    }, 1000);
+})();
+</script>
+HTML;
 }
 
 /* ------------------------------------------------------------------ */

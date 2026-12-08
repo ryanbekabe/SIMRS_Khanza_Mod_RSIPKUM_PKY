@@ -51,6 +51,7 @@ $filterInfo = array_filter([
 </style>
 </head>
 <body>
+<?= trial_banner() ?>
 <div class="noprint">
     <button onclick="window.print()">Cetak</button>
     <button onclick="window.close()">Tutup</button>

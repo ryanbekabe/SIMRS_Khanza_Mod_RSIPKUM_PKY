@@ -76,3 +76,36 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
 .pasien { margin-top: 12px; }
 .pasien h2 { margin: 0; font-size: 16px; }
 .pasien .table-wrap { max-height: 480px; overflow: auto; }
+
+/* Perkenalan / verifikasi */
+.alert.warn { background: #fff6dd; border-color: #ecd28a; color: #6b5100; }
+.alert.ok { background: #e6f6ec; border-color: #9fd6b3; color: #1d5e36; }
+.login-box textarea { width: 100%; font: inherit; padding: 6px; box-sizing: border-box; resize: vertical; }
+.login-box .skip { font-size: 12px; color: #888; text-align: center; }
+.kv { width: 100%; border-collapse: collapse; font-size: 13px; }
+.kv th { text-align: left; width: 90px; vertical-align: top; padding: 4px; color: #666; }
+.kv td { padding: 4px; word-break: break-word; }
+
+/* Hitung mundur sesi belum terverifikasi */
+.trial-bar { position: sticky; top: 0; z-index: 50; background: #8a1f13; color: #fff; text-align: center;
+             padding: 6px; font-size: 13px; }
+.trial-bar a { color: #ffd; }
+@media print { .trial-bar { display: none; } }
+
+/* Halaman gelap */
+.trial-dark { position: fixed; inset: 0; z-index: 9999; display: flex; flex-direction: column; align-items: center;
+              justify-content: center; gap: 8px; color: #b30000; font-family: Georgia, serif; text-align: center;
+              background: radial-gradient(ellipse at center, #1a0000 0%, #000 70%); animation: kedip 2.5s infinite; }
+.trial-dark p { color: #c9c9c9; letter-spacing: 2px; margin: 0; }
+.trial-dark .kecil { font-size: 12px; color: #777; }
+.glitch { position: relative; font-size: clamp(36px, 9vw, 96px); font-weight: bold; letter-spacing: 6px;
+          text-shadow: 0 0 18px #ff0000, 0 0 40px #600; animation: getar .25s infinite; }
+.glitch::before, .glitch::after { content: attr(data-text); position: absolute; inset: 0; opacity: .7; }
+.glitch::before { color: #0ff; transform: translate(-3px, 0); clip-path: inset(0 0 55% 0); }
+.glitch::after  { color: #f0f; transform: translate(3px, 0);  clip-path: inset(55% 0 0 0); }
+body.kiamat { overflow: hidden; }
+body.kiamat > :not(.trial-dark) { filter: grayscale(1) blur(2px) brightness(.3); transition: filter 1.5s; }
+body.blokir { margin: 0; background: #000; }
+@keyframes getar { 0%,100% { transform: translate(0) } 25% { transform: translate(-2px, 1px) } 50% { transform: translate(2px, -1px) } 75% { transform: translate(-1px, -2px) } }
+@keyframes kedip { 0%,92%,100% { opacity: 1 } 94% { opacity: .4 } 96% { opacity: .9 } 98% { opacity: .2 } }
+@media (prefers-reduced-motion: reduce) { .glitch, .trial-dark { animation: none; } }

@@ -42,6 +42,7 @@ if (isset($_GET['csv']) && !$error) {
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<?= trial_banner() ?>
 <header class="topbar">
     <h1>::[ Rincian Pasien Penyakit Di Rawat Jalan ]::</h1>
     <div><?= e($auth['nama']) ?> · <a href="logout.php">Keluar</a></div>
