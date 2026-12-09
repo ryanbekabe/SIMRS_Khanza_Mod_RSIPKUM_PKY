@@ -514,11 +514,14 @@ function ambil_rincian(Filter $f, string $kd = ''): array
  * Dihitung dari reg_periksa — termasuk pasien yang belum diberi diagnosa.
  * Filter poli/dokter/cara bayar/wilayah ikut diterapkan; Key Word (diagnosa) tidak.
  *
- * @return list<array{tgl:string, jumlah:int}>  setiap hari dalam periode, 0 jika kosong
+ * Lansia = umur saat daftar >= 60 tahun (Permenkes / UU 13/1998).
+ *
+ * @return list<array{tgl:string, jumlah:int, lansia:int, non_lansia:int}>  setiap hari dalam periode, 0 jika kosong
  */
 function ambil_kunjungan_harian(Filter $f): array
 {
-    $sql = "SELECT rp.tgl_registrasi AS tgl, COUNT(*) AS jumlah
+    $sql = "SELECT rp.tgl_registrasi AS tgl, COUNT(*) AS jumlah,
+                   SUM(rp.sttsumur = 'Th' AND rp.umurdaftar >= 60) AS lansia
             FROM reg_periksa rp
             INNER JOIN dokter     d  ON rp.kd_dokter    = d.kd_dokter
             INNER JOIN pasien     ps ON rp.no_rkm_medis = ps.no_rkm_medis
@@ -538,14 +541,16 @@ function ambil_kunjungan_harian(Filter $f): array
 
     $st = db()->prepare($sql);
     $st->execute($params);
-    $map = $st->fetchAll(PDO::FETCH_KEY_PAIR);
+    $map = array_column($st->fetchAll(), null, 'tgl');
 
     $hasil = [];
     $d   = new DateTimeImmutable($f->tgl1);
     $end = new DateTimeImmutable($f->tgl2);
     for ($n = 0; $d <= $end && $n < 366; $d = $d->modify('+1 day'), $n++) {
         $k = $d->format('Y-m-d');
-        $hasil[] = ['tgl' => $k, 'jumlah' => (int) ($map[$k] ?? 0)];
+        $jml = (int) ($map[$k]['jumlah'] ?? 0);
+        $lan = (int) ($map[$k]['lansia'] ?? 0);
+        $hasil[] = ['tgl' => $k, 'jumlah' => $jml, 'lansia' => $lan, 'non_lansia' => $jml - $lan];
     }
     return $hasil;
 }

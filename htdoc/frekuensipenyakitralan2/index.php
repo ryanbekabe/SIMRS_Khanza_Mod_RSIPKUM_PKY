@@ -94,9 +94,12 @@ $lookupFields = [
 <?php if ($sudahCari && !$error): ?>
 <section class="dash">
     <div class="panel">
-        <h2>Kunjungan Pasien Rawat Jalan per Hari</h2>
-        <p class="info">Total <?= number_format(array_sum(array_column($kunjungan, 'jumlah')), 0, ',', '.') ?> pendaftaran · <?= e($periode) ?></p>
-        <div class="dash-box"><canvas id="cKunjungan"></canvas></div>
+        <h2>Kunjungan Non Lansia &amp; Lansia per Hari</h2>
+        <p class="info">Total <?= number_format(array_sum(array_column($kunjungan, 'jumlah')), 0, ',', '.') ?> pendaftaran
+            · Non Lansia <?= number_format(array_sum(array_column($kunjungan, 'non_lansia')), 0, ',', '.') ?>
+            · Lansia (≥ 60 th) <?= number_format(array_sum(array_column($kunjungan, 'lansia')), 0, ',', '.') ?>
+            · <?= e($periode) ?></p>
+        <div class="dash-box"><canvas id="cLansia"></canvas></div>
     </div>
     <div class="panel">
         <h2>10 Diagnosa Terbanyak</h2>
@@ -144,6 +147,7 @@ $lookupFields = [
         <span class="spacer"></span>
         <input type="search" id="cariPasien" placeholder="Cari nama / diagnosa…">
         <span id="pasienInfo"></span>
+        <button type="button" class="btn" id="btnXlsPasien">Export Excel</button>
     </div>
     <div class="table-wrap">
         <table id="tblPasien">
@@ -287,7 +291,7 @@ document.querySelectorAll('input[data-lookup]').forEach(inp => {
     const tb = document.querySelector('#tblPasien tbody');
     if (!tb) return;
     const q = document.getElementById('cariPasien');
-    let key = '', dir = 1;
+    let key = '', dir = 1, tampil = [];
     const umurHari = s => { const [n, u] = String(s).split(' '); return (+n || 0) * ({Th: 365, Bl: 30, Hr: 1}[u] || 1); };
     const draw = () => {
         const k = q.value.toLowerCase();
@@ -295,6 +299,7 @@ document.querySelectorAll('input[data-lookup]').forEach(inp => {
         if (key && key !== 'no') rows = [...rows].sort((a, b) => dir * (key === 'umur'
             ? umurHari(a.umur) - umurHari(b.umur)
             : a[key].localeCompare(b[key], 'id')));
+        tampil = rows;
         tb.innerHTML = rows.length ? rows.map((r, i) => `<tr><td class="n">${i + 1}</td><td>${esc(r.nm_pasien)}</td>
             <td>${esc(r.umur)}</td><td>${esc(r.diagnosa)}</td><td>${esc(r.nm_dokter)}</td></tr>`).join('')
             : '<tr><td colspan="5" class="empty">Tidak ada data.</td></tr>';
@@ -308,24 +313,85 @@ document.querySelectorAll('input[data-lookup]').forEach(inp => {
     }));
     q.addEventListener('input', draw);
     draw();
+
+    document.getElementById('btnXlsPasien').addEventListener('click', () => {
+        const head = ['No', 'Nama Pasien', 'Umur', 'Diagnosa', 'Dokter'];
+        const body = tampil.map((r, i) => [i + 1, r.nm_pasien, r.umur, r.diagnosa, r.nm_dokter]);
+        const nama = `DaftarPasienDiagnosa_${QUERY.match(/tgl1=([^&]*)/)[1]}_sd_${QUERY.match(/tgl2=([^&]*)/)[1]}.xlsx`;
+        unduhXlsx(nama, 'Pasien', [[`Daftar Pasien & Diagnosa Rawat Jalan (${PERIODE})`], [], head, ...body], [6, 32, 10, 55, 32]);
+    });
 })();
+
+/* ---------- Ekspor .xlsx tanpa library (ZIP tanpa kompresi) ---------- */
+function unduhXlsx(namaFile, namaSheet, baris, lebar = []) {
+    const x = v => String(v).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))
+                            .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '');
+    const kol = n => { let s = ''; for (n++; n; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + (n - 1) % 26) + s; return s; };
+    const rows = baris.map((r, ri) => `<row r="${ri + 1}">` + r.map((v, ci) => {
+        const ref = kol(ci) + (ri + 1), st = ri === 2 ? ' s="1"' : '';
+        return typeof v === 'number'
+            ? `<c r="${ref}"${st}><v>${v}</v></c>`
+            : `<c r="${ref}" t="inlineStr"${st}><is><t xml:space="preserve">${x(v)}</t></is></c>`;
+    }).join('') + '</row>').join('');
+    const cols = lebar.length ? '<cols>' + lebar.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('') + '</cols>' : '';
+    const files = {
+        '[Content_Types].xml': '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>',
+        '_rels/.rels': '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
+        'xl/workbook.xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${x(namaSheet)}" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+        'xl/_rels/workbook.xml.rels': '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>',
+        'xl/styles.xml': '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="2"><xf/><xf fontId="1" applyFont="1"/></cellXfs></styleSheet>',
+        'xl/worksheets/sheet1.xml': `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="3" topLeftCell="A4" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>${cols}<sheetData>${rows}</sheetData>${baris.length > 3 ? `<autoFilter ref="A3:${kol(baris[2].length - 1)}${baris.length}"/>` : ''}</worksheet>`,
+    };
+    // ZIP "stored" (tanpa kompresi) + CRC32
+    const enc = new TextEncoder(), crcT = [...Array(256)].map((_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xEDB88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
+    const crc = b => { let c = ~0; for (const v of b) c = crcT[(c ^ v) & 255] ^ (c >>> 8); return ~c >>> 0; };
+    const u16 = n => [n & 255, n >>> 8 & 255], u32 = n => [n & 255, n >>> 8 & 255, n >>> 16 & 255, n >>> 24 & 255];
+    const parts = [], central = []; let off = 0;
+    for (const [nm, isi] of Object.entries(files)) {
+        const n = enc.encode(nm), d = enc.encode(isi), c = crc(d);
+        const meta = [...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(c), ...u32(d.length), ...u32(d.length), ...u16(n.length), ...u16(0)];
+        const lh = new Uint8Array([...u32(0x04034b50), ...meta, ...n]);
+        parts.push(lh, d);
+        central.push(new Uint8Array([...u32(0x02014b50), ...u16(20), ...meta, ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(off), ...n]));
+        off += lh.length + d.length;
+    }
+    const cdLen = central.reduce((a, b) => a + b.length, 0), cnt = central.length;
+    const end = new Uint8Array([...u32(0x06054b50), ...u16(0), ...u16(0), ...u16(cnt), ...u16(cnt), ...u32(cdLen), ...u32(off), ...u16(0)]);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([...parts, ...central, end], {type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+    a.download = namaFile;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
 
 /* ---------- Dashboard: kunjungan per hari + diagnosa terbanyak ---------- */
 const HARI = ['Min','Sen','Sel','Rab','Kam','Jum','Sab'];
 const fmtTgl = s => { const [y, m, d] = s.split('-'); return `${HARI[new Date(y, m - 1, d).getDay()]} ${d}/${m}`; };
 
-if (window.Chart && document.getElementById('cKunjungan')) {
-    new Chart(document.getElementById('cKunjungan'), {
-        type: KUNJUNGAN.length > 31 ? 'line' : 'bar',
+if (window.Chart && document.getElementById('cLansia')) {
+    const garis = KUNJUNGAN.length > 31;
+    new Chart(document.getElementById('cLansia'), {
+        type: garis ? 'line' : 'bar',
         data: {
             labels: KUNJUNGAN.map(k => fmtTgl(k.tgl)),
-            datasets: [{ label: 'Pasien mendaftar', data: KUNJUNGAN.map(k => k.jumlah),
-                         backgroundColor: '#2f8a5e', borderColor: '#2f8a5e', pointRadius: 2, fill: false }]
+            datasets: [
+                { label: 'Non Lansia (< 60 th)', data: KUNJUNGAN.map(k => k.non_lansia),
+                  backgroundColor: '#2a78d6', borderColor: '#2a78d6', pointRadius: 2, fill: false },
+                { label: 'Lansia (≥ 60 th)', data: KUNJUNGAN.map(k => k.lansia),
+                  backgroundColor: '#e0773a', borderColor: '#e0773a', pointRadius: 2, fill: false }
+            ]
         },
         options: {
             maintainAspectRatio: false,
-            plugins: { legend: { display: false } },
-            scales: { y: { beginAtZero: true, ticks: { precision: 0 }, title: { display: true, text: 'Jumlah Pasien' } } }
+            interaction: { mode: 'index', intersect: false },
+            plugins: {
+                legend: { position: 'bottom' },
+                tooltip: { callbacks: { footer: i => `Total: ${KUNJUNGAN[i[0].dataIndex].jumlah}` } }
+            },
+            scales: {
+                x: { stacked: !garis },
+                y: { stacked: !garis, beginAtZero: true, ticks: { precision: 0 }, title: { display: true, text: 'Jumlah Pasien' } }
+            }
         }
     });
 }
